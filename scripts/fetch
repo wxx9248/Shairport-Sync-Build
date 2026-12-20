@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Downloads one package's upstream tarball into build/sources/ and verifies it.
+#
+#   scripts/fetch <package>
+#
+# Does nothing when a verified copy is already there. Refuses a tarball whose
+# SHA-256 differs from the one pinned in sources/<package>.env.
+set -euo pipefail
+. "$(dirname "$0")/lib.sh"
+
+PACKAGE=${1:?usage: scripts/fetch <package>}
+load_source "$PACKAGE"
+tarball=$(tarball_path)
+
+verify() {
+  echo "$UPSTREAM_SHA256  $1" | sha256sum --check --strict --status -
+}
+
+if [ -f "$tarball" ] && verify "$tarball"; then
+  exit 0
+fi
+
+mkdir -p "$(dirname "$tarball")"
+partial=$tarball.part
+curl -fsSL --retry 3 -o "$partial" \
+  "https://github.com/$UPSTREAM_GITHUB/archive/refs/tags/$UPSTREAM_VERSION.tar.gz"
+verify "$partial" || {
+  command rm -f "$partial"
+  die "$PACKAGE $UPSTREAM_VERSION: tarball does not match the SHA-256 in sources/$PACKAGE.env"
+}
+command mv -f "$partial" "$tarball"

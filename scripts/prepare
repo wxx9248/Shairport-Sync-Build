@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Installs what one package needs to build for one target. Runs as root, inside
+# the target's IMAGE; scripts/container-build calls it.
+#
+#   scripts/prepare <target> <package>
+set -euo pipefail
+. "$(dirname "$0")/lib.sh"
+
+usage="usage: scripts/prepare <target> <package>"
+load_package "${1:?$usage}" "${2:?$usage}"
+[ "$(id -u)" -eq 0 ] || die "installs packages, so it runs as root (inside the target's container)"
+format_prepare

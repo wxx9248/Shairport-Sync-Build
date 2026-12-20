@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Prints what a release made from this commit contains: one line per build.
+#
+#   scripts/manifest
+#
+#   debian-trixie amd64 nqptp 1.2.9-1+wxx9248.trixie
+#   ...
+#
+# Two commits with the same manifest produce the same packages, so the release
+# job compares it with the latest release's to decide whether to release.
+set -euo pipefail
+. "$(dirname "$0")/lib.sh"
+
+for target in $(list_targets); do
+  for package in $(list_packages "$target"); do
+    (
+      load_package "$target" "$package"
+      version=$(format_version)
+      for arch in $ARCHITECTURES; do
+        echo "$TARGET $arch $PACKAGE $version"
+      done
+    )
+  done
+done

@@ -1,0 +1,30 @@
+#!/usr/bin/make -f
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+
+%:
+	dh $@
+
+# No --with-systemd-startup: that creates a shairport-sync system user and a
+# system service. This package runs Shairport Sync as a user service instead.
+# --without-configfiles, because upstream installs them by default, and they
+# include system-bus D-Bus policies naming that shairport-sync user, which
+# dbus-daemon would warn about on every reload. debian/install ships the
+# configuration file itself.
+override_dh_auto_configure:
+	dh_auto_configure -- \
+		--sysconfdir=/etc \
+		--without-configfiles \
+		--with-airplay-2 \
+		--with-pipewire \
+		--with-alsa \
+		--with-avahi \
+		--with-ssl=openssl \
+		--with-soxr \
+		--with-metadata \
+		--with-dbus-interface \
+		--with-mpris-interface
+
+# A user unit enabled globally would start Shairport Sync for every user who
+# logs in, and two instances would advertise the same AirPlay name.
+override_dh_installsystemduser:
+	dh_installsystemduser --no-enable

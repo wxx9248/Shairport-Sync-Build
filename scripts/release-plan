@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Decides whether this commit needs a release, and names it.
+#
+#   scripts/release-plan
+#
+# Compares scripts/manifest with the manifest.txt attached to the latest GitHub
+# release. When they differ, prints a new tag: today's date in UTC, with ".2",
+# ".3" and so on added if that date is already taken. When they match, prints
+# nothing, because the packages would be the same as the ones already out.
+#
+# Needs gh, with GH_TOKEN set in CI.
+set -euo pipefail
+. "$(dirname "$0")/lib.sh"
+
+current=$("$ROOT/scripts/manifest")
+released=$(gh release download --pattern manifest.txt --output - 2>/dev/null || true)
+
+if [ "$current" = "$released" ]; then
+  exit 0
+fi
+
+base=$(date -u +%Y.%m.%d)
+tag=$base
+n=1
+while gh release view "$tag" >/dev/null 2>&1; do
+  n=$((n + 1))
+  tag=$base.$n
+done
+echo "$tag"

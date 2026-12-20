@@ -1,0 +1,11 @@
+version: 2
+
+updates:
+  # Upstream releases of shairport-sync and nqptp are not a Dependabot
+  # ecosystem; watch-upstream.yaml covers them instead.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "daily"
+    commit-message:
+      prefix: "GitHub Actions Updates"

@@ -1,0 +1,148 @@
+name: Build
+
+# Every pull request and every push to master builds every package for every
+# target and architecture; scripts/matrix lists them. A push to master also
+# releases, when scripts/release-plan finds that the packages differ from the
+# latest release's, and then asks repo.wxx9248.top to publish.
+#
+# The workflow only orchestrates. Building is scripts/container-build, the same
+# command that builds locally.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - name: Checks-out repository
+        uses: actions/checkout@v7
+
+      - name: List the builds
+        id: matrix
+        run: |
+          set -euo pipefail
+          matrix=$(scripts/matrix)
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          jq . <<<"$matrix"
+
+  package:
+    name: ${{ matrix.package }} (${{ matrix.target }} ${{ matrix.arch }})
+    needs: plan
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - name: Checks-out repository
+        uses: actions/checkout@v7
+
+      # Only for platforms GitHub has no runner of; scripts/matrix says which.
+      - name: Docker Setup QEMU
+        if: ${{ matrix.emulated }}
+        uses: docker/setup-qemu-action@v4.4.0
+
+      - name: Build the package
+        env:
+          TARGET: ${{ matrix.target }}
+          ARCH: ${{ matrix.arch }}
+          PACKAGE: ${{ matrix.package }}
+        run: scripts/container-build "$TARGET" "$ARCH" "$PACKAGE"
+
+      - name: Upload the package
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.target }}-${{ matrix.arch }}-${{ matrix.package }}
+          path: out/${{ matrix.target }}/*
+          if-no-files-found: error
+
+  release:
+    name: Release
+    needs: package
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checks-out repository
+        uses: actions/checkout@v7
+
+      - name: Decide whether to release
+        id: plan
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag=$(scripts/release-plan)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [ -z "$tag" ]; then
+            echo "::notice::The packages match the latest release's. Bump a revision under targets/ to release changed packaging."
+          fi
+
+      - name: Download the packages
+        if: ${{ steps.plan.outputs.tag != '' }}
+        uses: actions/download-artifact@v8
+        with:
+          path: release
+          merge-multiple: true
+
+      # manifest.txt is what the next run's release-plan compares against.
+      - name: Create the release
+        if: ${{ steps.plan.outputs.tag != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: |
+          set -euo pipefail
+          scripts/manifest > release/manifest.txt
+          ls -l release
+          notes=$(
+            echo "Built by run $GITHUB_RUN_ID from $GITHUB_SHA."
+            echo
+            echo '| Target | Architecture | Package | Version |'
+            echo '| --- | --- | --- | --- |'
+            while read -r target arch package version; do
+              echo "| $target | $arch | \`$package\` | $version |"
+            done < release/manifest.txt
+            echo
+            echo "Debian packages are served from the apt repository at https://repo.wxx9248.top/debian."
+          )
+          gh release create "$TAG" release/* \
+            --target "$GITHUB_SHA" --title "$TAG" --notes "$notes"
+
+      # repo.wxx9248.top serves the latest release of this repository and only
+      # rebuilds when asked. GITHUB_TOKEN cannot reach another repository, so
+      # this needs a token of its own with Contents read and write on
+      # wxx9248/repo.wxx9248.top.
+      - name: Ask the package repository to publish this release
+        if: ${{ steps.plan.outputs.tag != '' }}
+        env:
+          REPO_DISPATCH_WEBHOOK_TOKEN: ${{ secrets.REPO_DISPATCH_WEBHOOK_TOKEN }}
+          REPOSITORY_NAME: ${{ github.event.repository.name }}
+        run: |
+          set -euo pipefail
+          if [ -z "$REPO_DISPATCH_WEBHOOK_TOKEN" ]; then
+            echo "::error::secret REPO_DISPATCH_WEBHOOK_TOKEN is not set, so repo.wxx9248.top was not rebuilt." \
+                 "The release itself is complete; run that site's Publish workflow by hand."
+            exit 1
+          fi
+          curl -L -f \
+            -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $REPO_DISPATCH_WEBHOOK_TOKEN" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            -d "{\"event_type\": \"Build and Publish Repository (triggered by $REPOSITORY_NAME)\"}" \
+            https://api.github.com/repos/wxx9248/repo.wxx9248.top/dispatches

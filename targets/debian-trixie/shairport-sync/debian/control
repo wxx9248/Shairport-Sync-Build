@@ -1,0 +1,51 @@
+Source: shairport-sync
+Section: sound
+Priority: optional
+Maintainer: wxx9248 <wxx9248@wxx9248.top>
+Build-Depends:
+ debhelper-compat (= 13),
+ pkgconf,
+ xxd,
+ libplist-utils,
+ libasound2-dev,
+ libavahi-client-dev,
+ libavcodec-dev,
+ libavformat-dev,
+ libavutil-dev,
+ libconfig-dev,
+ libgcrypt20-dev,
+ libglib2.0-dev,
+ libpipewire-0.3-dev,
+ libplist-dev,
+ libpopt-dev,
+ libsodium-dev,
+ libsoxr-dev,
+ libssl-dev,
+ libswresample-dev,
+ uuid-dev,
+Standards-Version: 4.7.2
+Homepage: https://github.com/mikebrady/shairport-sync
+Rules-Requires-Root: no
+
+Package: shairport-sync
+Architecture: linux-any
+Depends:
+ ${shlibs:Depends},
+ ${misc:Depends},
+ avahi-daemon,
+ nqptp,
+Recommends:
+ pipewire,
+Description: AirPlay 2 audio receiver
+ Shairport Sync plays audio sent from iOS, iPadOS and macOS devices, Apple TV
+ and iTunes or Music, keeping it in sync with other AirPlay 2 receivers.
+ .
+ This build enables AirPlay 2 (with NQPTP for timing), the PipeWire and ALSA
+ output backends, Avahi for mDNS, libsoxr resampling, and the D-Bus and MPRIS
+ interfaces.
+ .
+ Unlike Debian's own package, it does not create a system user or a system
+ service. PipeWire runs in the user's session, so Shairport Sync ships as a
+ systemd user unit that is installed but not enabled. Enable it for one user
+ with "systemctl --user enable --now shairport-sync"; for a machine without
+ a desktop login, also run "loginctl enable-linger" for that user.

@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Prints the CI build matrix as JSON: one entry per target, architecture and
+# package, each with the GitHub runner that builds it.
+#
+#   scripts/matrix
+#
+# A build runs on a runner of its own architecture where GitHub has one, so it
+# is native rather than emulated. Any other platform falls back to an x86_64
+# runner with QEMU, which the workflow sets up when "emulated" is true.
+set -euo pipefail
+. "$(dirname "$0")/lib.sh"
+
+"$ROOT/scripts/manifest" | while read -r target arch package _; do
+  (
+    load_target "$target"
+    platform=$(format_platform "$arch")
+    case $platform in
+      linux/amd64) runner=ubuntu-24.04 emulated=false ;;
+      linux/arm64) runner=ubuntu-24.04-arm emulated=false ;;
+      *) runner=ubuntu-24.04 emulated=true ;;
+    esac
+    jq -nc \
+      --arg target "$target" --arg arch "$arch" --arg package "$package" \
+      --arg runner "$runner" --argjson emulated "$emulated" \
+      '{$target, $arch, $package, $runner, $emulated}'
+  )
+done | jq -sc '{include: .}'

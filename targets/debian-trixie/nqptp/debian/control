@@ -1,0 +1,23 @@
+Source: nqptp
+Section: sound
+Priority: optional
+Maintainer: wxx9248 <wxx9248@wxx9248.top>
+Build-Depends:
+ debhelper-compat (= 13),
+Standards-Version: 4.7.2
+Homepage: https://github.com/mikebrady/nqptp
+Rules-Requires-Root: no
+
+Package: nqptp
+Architecture: linux-any
+Depends:
+ ${shlibs:Depends},
+ ${misc:Depends},
+Description: PTP timing companion for Shairport Sync in AirPlay 2 mode
+ NQPTP ("Not Quite PTP") follows the PTP clocks of AirPlay 2 senders on UDP
+ ports 319 and 320 and shares their timing with Shairport Sync through shared
+ memory. Shairport Sync needs it to play AirPlay 2 streams.
+ .
+ The service runs as a systemd dynamic user and gets the right to bind the
+ privileged ports through an ambient capability, so nothing in it runs as root.
+ It is enabled and started on install.

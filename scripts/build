@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Builds one package for one target, on the machine it runs on.
+#
+#   scripts/build <target> <package>
+#
+# The build dependencies must be installed already (scripts/prepare). Unpacks
+# the verified upstream tarball into build/<target>/<package>/ and hands it to
+# the target's format driver. The packages land in out/<target>/.
+#
+# Refuses to run as root, which would leave root-owned files in build/ and out/.
+# To build in the target's container from any machine, use scripts/container-build.
+set -euo pipefail
+. "$(dirname "$0")/lib.sh"
+
+usage="usage: scripts/build <target> <package>"
+load_package "${1:?$usage}" "${2:?$usage}"
+[ "$(id -u)" -ne 0 ] || die "refusing to build as root"
+
+"$ROOT/scripts/fetch" "$PACKAGE"
+
+work=$ROOT/build/$TARGET/$PACKAGE
+source_dir=$work/$PACKAGE-$UPSTREAM_VERSION
+out=$ROOT/out/$TARGET
+command rm -rf "$work"
+mkdir -p "$source_dir" "$out"
+tar -xzf "$(tarball_path)" -C "$source_dir" --strip-components=1
+
+format_build "$source_dir" "$out"
+command ls -l "$out"

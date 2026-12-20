@@ -1,0 +1,12 @@
+#!/usr/bin/make -f
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+
+%:
+	dh $@
+
+# Upstream's install hook copies nqptp.service into this directory, which it
+# would otherwise look up through pkg-config and systemd-dev.
+override_dh_auto_configure:
+	dh_auto_configure -- \
+		--with-systemd-startup \
+		--with-systemdsystemunitdir=/usr/lib/systemd/system

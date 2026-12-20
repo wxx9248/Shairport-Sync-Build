@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Moves every package to its upstream's latest release.
+#
+#   scripts/check-upstream
+#
+# For each sources/<package>.env, asks GitHub for the latest (non-prerelease)
+# release. When it differs from VERSION, downloads that release's tarball, pins
+# its SHA-256, and resets the package's revision to 1 in every target. Prints
+# one Markdown line per updated package, and nothing when everything is current.
+#
+# Needs gh (with GH_TOKEN set in CI), curl and sha256sum.
+set -euo pipefail
+. "$(dirname "$0")/lib.sh"
+
+scratch=$(mktemp -d)
+trap 'command rm -rf "$scratch"' EXIT
+
+for env_file in "$ROOT"/sources/*.env; do
+  package=$(basename "$env_file" .env)
+  load_source "$package"
+
+  latest=$(gh api "repos/$UPSTREAM_GITHUB/releases/latest" --jq .tag_name)
+  [ "$latest" != "$UPSTREAM_VERSION" ] || continue
+
+  # The tag goes into a sed expression, a URL and file names, so take only
+  # plain version numbers and leave anything else for a human to look at.
+  [[ $latest =~ ^[0-9]+(\.[0-9]+)*$ ]] ||
+    die "$package: latest release tag '$latest' is not a plain version number"
+
+  tarball=$scratch/$package-$latest.tar.gz
+  curl -fsSL --retry 3 -o "$tarball" \
+    "https://github.com/$UPSTREAM_GITHUB/archive/refs/tags/$latest.tar.gz"
+  sha256=$(sha256sum "$tarball" | cut -d' ' -f1)
+
+  sed -i -e "s/^VERSION=.*/VERSION=$latest/" -e "s/^SHA256=.*/SHA256=$sha256/" "$env_file"
+  for target in $(list_targets); do
+    revision=$ROOT/targets/$target/$package/revision
+    if [ -f "$revision" ]; then
+      echo 1 >"$revision"
+    fi
+  done
+
+  echo "- $package $UPSTREAM_VERSION → [$latest](https://github.com/$UPSTREAM_GITHUB/releases/tag/$latest)"
+done

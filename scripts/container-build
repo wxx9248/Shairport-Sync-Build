@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Builds one package for one target and architecture in the target's container.
+#
+#   scripts/container-build <target> <arch> <package>
+#
+# The upstream tarball is fetched on the host first, so the container needs no
+# network access for it. Inside, root runs scripts/prepare and nothing else; the
+# build itself runs as a user with the caller's uid, so everything it writes
+# into the bind-mounted repository belongs to the caller afterwards.
+#
+# An <arch> other than the host's runs under emulation, which needs QEMU's
+# binfmt handlers on the host (docker/setup-qemu-action in CI).
+set -euo pipefail
+. "$(dirname "$0")/lib.sh"
+
+usage="usage: scripts/container-build <target> <arch> <package>"
+load_package "${1:?$usage}" "${3:?$usage}"
+arch=${2:?$usage}
+[[ " $ARCHITECTURES " == *" $arch "* ]] || die "target $TARGET does not build for $arch (ARCHITECTURES=\"$ARCHITECTURES\")"
+platform=$(format_platform "$arch")
+
+"$ROOT/scripts/fetch" "$PACKAGE"
+
+docker run --rm \
+  --platform "$platform" \
+  -v "$ROOT":/src -w /src \
+  -e TARGET="$TARGET" -e PACKAGE="$PACKAGE" \
+  -e BUILD_UID="$(id -u)" -e BUILD_GID="$(id -g)" \
+  -e SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$ROOT" log -1 --format=%ct 2>/dev/null || date +%s)}" \
+  "$IMAGE" \
+  bash -euc '
+    scripts/prepare "$TARGET" "$PACKAGE"
+    getent group "$BUILD_GID" >/dev/null || groupadd --gid "$BUILD_GID" builder
+    useradd --uid "$BUILD_UID" --gid "$BUILD_GID" --non-unique --create-home builder
+    runuser -u builder -- scripts/build "$TARGET" "$PACKAGE"
+  '

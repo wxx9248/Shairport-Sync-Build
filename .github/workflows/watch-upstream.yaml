@@ -1,0 +1,75 @@
+name: Watch upstream
+
+# Once a week, checks mikebrady/shairport-sync and mikebrady/nqptp for a new
+# release. When there is one, it opens (or updates) a pull request that moves
+# sources/<package>.env to it, with the tarball's SHA-256 pinned and the
+# package's revision reset in every target. Merging that pull request
+# is what releases: the push to master builds and publishes the new packages.
+on:
+  schedule:
+    - cron: "23 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check for new releases
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - name: Checks-out repository
+        uses: actions/checkout@v7
+
+      - name: Move to the latest upstream releases
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          changes=$(scripts/check-upstream)
+          {
+            echo "changes<<CHANGES_EOF"
+            echo "$changes"
+            echo "CHANGES_EOF"
+          } >> "$GITHUB_OUTPUT"
+          echo "${changes:-Everything is current.}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Open the update pull request
+        id: pr
+        if: ${{ steps.check.outputs.changes != '' }}
+        uses: peter-evans/create-pull-request@v8
+        with:
+          add-paths: |
+            sources/*.env
+            targets/*/*/revision
+          branch: upstream/latest
+          delete-branch: true
+          title: Update to the latest upstream releases
+          commit-message: |
+            Update to the latest upstream releases
+
+            ${{ steps.check.outputs.changes }}
+          body: |
+            New upstream releases:
+
+            ${{ steps.check.outputs.changes }}
+
+            The SHA-256 of each tarball is pinned in `sources/`. Read the
+            release notes before merging: merging builds the packages and
+            publishes them to repo.wxx9248.top.
+
+            Opened by the Watch upstream workflow.
+
+      # A pull request opened with GITHUB_TOKEN does not trigger the Build
+      # workflow, but a workflow_dispatch does. Its checks land on the branch
+      # head, so they still show on the pull request.
+      - name: Build the pull request branch
+        if: ${{ steps.pr.outputs.pull-request-operation == 'created' || steps.pr.outputs.pull-request-operation == 'updated' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run build.yaml --ref upstream/latest --repo "$GITHUB_REPOSITORY"
